@@ -5,6 +5,7 @@ let mediaVault = JSON.parse(localStorage.getItem("mediaVault")) || [];
 let currentFilter = "All";
 let cardIdToDelete = null;
 let debounceTimer;
+let toastTimer;
 let selectedImageUrl = "";
 
 // SVG Icon for the delete button
@@ -36,6 +37,7 @@ const dashboardModal = document.getElementById("dashboard-modal");
 const navDashboard = document.getElementById("nav-dashboard");
 const statsContainer = document.getElementById("stats-container");
 const themeToggleBtn = document.getElementById("theme-toggle");
+const exportBackupBtn = document.getElementById("export-backup-btn");
 
 // ==========================================
 // 2. INITIALIZATION
@@ -203,12 +205,7 @@ mediaForm.addEventListener("submit", function (e) {
   document.getElementById("date-input").value = "";
   selectedImageUrl = "";
 
-  toastNotification.classList.add("show");
-
-  // Remove the class after 2.5 seconds so it fades out
-  setTimeout(function () {
-    toastNotification.classList.remove("show");
-  }, 2500);
+  showToast("Added successfully!");
 });
 
 // ==========================================
@@ -516,4 +513,80 @@ function generateStats() {
             <span>${movieCount}</span>
         </div>
     `;
+}
+
+// ==========================================
+// 10. TOAST & READ-ONLY BACKUP EXPORT
+// ==========================================
+function showToast(message) {
+  if (!toastNotification) return;
+  clearTimeout(toastTimer);
+  toastNotification.textContent = message;
+  toastNotification.classList.add("show");
+  toastTimer = setTimeout(function () {
+    toastNotification.classList.remove("show");
+  }, 2500);
+}
+
+/**
+ * Exports all browser localStorage data for this origin into media-backup.json
+ * strictly without modifying or clearing any stored keys.
+ */
+function exportMediaBackup() {
+  const rawVault = localStorage.getItem("mediaVault");
+  let parsedVault = [];
+  if (rawVault !== null) {
+    try {
+      parsedVault = JSON.parse(rawVault);
+    } catch {
+      parsedVault = rawVault;
+    }
+  }
+
+  const allStorage = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key === null) continue;
+    const rawVal = localStorage.getItem(key);
+    try {
+      allStorage[key] = JSON.parse(rawVal);
+    } catch {
+      allStorage[key] = rawVal;
+    }
+  }
+
+  const resolvedOrigin =
+    window.location.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : window.location.href;
+
+  const payload = {
+    backupVersion: "1.0",
+    exportedAt: new Date().toISOString(),
+    origin: resolvedOrigin,
+    itemCount: Array.isArray(parsedVault) ? parsedVault.length : 0,
+    mediaVaultTheme: localStorage.getItem("mediaVaultTheme") || "dark",
+    mediaVault: parsedVault,
+    rawLocalStorage: allStorage,
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "media-backup.json";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+  }, 1000);
+
+  showToast(`Backup exported (${payload.itemCount} items)!`);
+}
+
+if (exportBackupBtn) {
+  exportBackupBtn.addEventListener("click", exportMediaBackup);
 }
